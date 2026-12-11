@@ -6,12 +6,12 @@
   "description": "Office documents, PDF, presentations, and spreadsheets for DeepSeek Harness",
   "author": "Hairy",
   "license": "MIT",
-  "homepage": "https://github.com/hairyf/dsh-office-kit#readme",
+  "homepage": "https://github.com/Tranquillitatis-Lab/dsh-office-kit#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hairyf/dsh-office-kit.git"
+    "url": "git+https://github.com/Tranquillitatis-Lab/dsh-office-kit.git"
   },
-  "bugs": "https://github.com/hairyf/dsh-office-kit/issues",
+  "bugs": "https://github.com/Tranquillitatis-Lab/dsh-office-kit/issues",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",

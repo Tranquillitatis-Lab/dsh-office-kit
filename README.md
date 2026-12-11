@@ -17,7 +17,7 @@
 
 在官方插件中安装 `dsh-office-kit`
 
-<img src="https://raw.githubusercontent.com/hairyf/dsh-office-kit/refs/heads/main/public/install.png" alt="安装插件" />
+<img src="https://raw.githubusercontent.com/Tranquillitatis-Lab/dsh-office-kit/refs/heads/main/public/install.png" alt="安装插件" />
 
 或使用命令行安装
 
@@ -44,7 +44,7 @@ dsh plugin add dsh-office-kit
 
 ### 通过菜单处理文档
 
-<img src="https://raw.githubusercontent.com/hairyf/dsh-office-kit/refs/heads/main/public/image.png" alt="Office 菜单与文档预览" />
+<img src="https://raw.githubusercontent.com/Tranquillitatis-Lab/dsh-office-kit/refs/heads/main/public/image.png" alt="Office 菜单与文档预览" />
 
 1. 在输入框键入 `/`，选择 **文档**、**PDF 文档**、**演示文稿** 或 **电子表格**。
 2. 回车插入 Chip，描述创建、读取或修改任务。
@@ -53,7 +53,7 @@ dsh plugin add dsh-office-kit
 
 ### 在预览中请求修改
 
-| <img src="https://raw.githubusercontent.com/hairyf/dsh-office-kit/refs/heads/main/public/annotation-selection.png" alt="段落吸附与修改要求输入" /> | <img src="https://raw.githubusercontent.com/hairyf/dsh-office-kit/refs/heads/main/public/annotation-conversation.png" alt="注释列表与会话引用" /> |
+| <img src="https://raw.githubusercontent.com/Tranquillitatis-Lab/dsh-office-kit/refs/heads/main/public/annotation-selection.png" alt="段落吸附与修改要求输入" /> | <img src="https://raw.githubusercontent.com/Tranquillitatis-Lab/dsh-office-kit/refs/heads/main/public/annotation-conversation.png" alt="注释列表与会话引用" /> |
 | ------------- | ------------- |
 
 1. 打开 PDF 或 DOC/DOCX，点击工具栏的 **请求修改**。
@@ -102,7 +102,7 @@ pnpm run build
 [npm-downloads-href]: https://npmjs.com/package/dsh-office-kit
 [bundle-src]: https://img.shields.io/bundlephobia/minzip/dsh-office-kit?style=flat&colorA=080f12&colorB=1fa669&label=minzip
 [bundle-href]: https://bundlephobia.com/result?p=dsh-office-kit
-[license-src]: https://img.shields.io/github/license/hairyf/dsh-office-kit.svg?style=flat&colorA=080f12&colorB=1fa669
-[license-href]: https://github.com/hairyf/dsh-office-kit/blob/main/LICENSE
+[license-src]: https://img.shields.io/github/license/Tranquillitatis-Lab/dsh-office-kit.svg?style=flat&colorA=080f12&colorB=1fa669
+[license-href]: https://github.com/Tranquillitatis-Lab/dsh-office-kit/blob/main/LICENSE
 [jsdocs-src]: https://img.shields.io/badge/jsdocs-reference-080f12?style=flat&colorA=080f12&colorB=1fa669
 [jsdocs-href]: https://www.jsdocs.io/package/dsh-office-kit
