@@ -15,6 +15,7 @@ const CONTEXT: UserTextTransformContext = { read: () => undefined }
 function composer() {
   return {
     captureInsertion: vi.fn<InputActions['captureInsertion']>(() => ({ start: 5, end: 5, draftRev: 1 })),
+    insertQuote: vi.fn<InputActions['insertQuote']>(() => true),
     insertText: vi.fn<InputActions['insertText']>(() => true),
     setDraft: vi.fn<InputActions['setDraft']>(),
     persistDraft: vi.fn<InputActions['persistDraft']>(),

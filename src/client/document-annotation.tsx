@@ -20,7 +20,7 @@ function AnnotationTool({ absolutePath, pendingAnnotations, intake, inputActions
   const anchor = useRef<HTMLSpanElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const surface = useRef<HTMLDivElement>(null)
-  const preview = useRef<HTMLElement>()
+  const preview = useRef<HTMLElement | undefined>(undefined)
   const [bounds, setBounds] = useState<AnnotationRect>()
   const [active, setActive] = useState(false)
   const [hover, setHover] = useState<AnnotationSelection>()
@@ -42,9 +42,9 @@ function AnnotationTool({ absolutePath, pendingAnnotations, intake, inputActions
   const canvasSelector = isSpreadsheet ? ANNOTATION_SPREADSHEET_CANVAS_SELECTOR : ANNOTATION_CANVAS_SELECTOR
   const fileName = absolutePath.replace(/\\/gu, '/').split('/').pop() ?? absolutePath
   const revision = useRef(0)
-  const hold = useRef<ReturnType<typeof setTimeout>>()
-  const gesture = useRef<{ x: number, y: number, lastX: number, lastY: number, canvas: HTMLCanvasElement, page?: number, region: boolean }>()
-  const cache = useRef<{ canvas: HTMLCanvasElement, box: AnnotationRect, paragraphs: ReturnType<typeof canvasParagraphs> }>()
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const gesture = useRef<{ x: number, y: number, lastX: number, lastY: number, canvas: HTMLCanvasElement, page?: number, region: boolean } | undefined>(undefined)
+  const cache = useRef<{ canvas: HTMLCanvasElement, box: AnnotationRect, paragraphs: ReturnType<typeof canvasParagraphs> } | undefined>(undefined)
   const disabled = input.phase !== 'plain'
 
   useEffect(() => {

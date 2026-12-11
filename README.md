@@ -26,7 +26,7 @@ dsh plugin add dsh-office-kit
 ```
 
 - 在 **设置 → 插件** 中启用。
-- 需要 DSH ≥ `0.2.1-rc.2`、Python(无需，没有将自动安装) `3.10`–`3.13`。
+- 需要 DSH ≥ `0.2.3-alpha.3`、Python(无需，没有将自动安装) `3.10`–`3.13`。
 - Windows 缺少兼容 Python 时自动安装；macOS / Linux 使用现有 Python。
 
 ## 特性
