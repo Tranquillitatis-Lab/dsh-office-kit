@@ -1548,12 +1548,18 @@ def prune_outputs(base: Path | None = None) -> dict[str, int]:
 
 
 def managed_output(name: str, suffix: str) -> Path:
-    """Reserve an absolute path inside the managed store after pruning it."""
+    """Reserve an absolute path inside the managed store after pruning it.
+
+    The result is never canonicalised: ``outputs_root()``, ``outputs_report()`` and
+    the host's ``outputs.root`` all spell the store as configured under the home
+    directory, so resolving symlinks or short names here (macOS ``/private/var``,
+    Windows 8.3 names) would report a file outside the root the caller was given.
+    """
     directory = outputs_root() / owner_name()
     directory.mkdir(parents=True, exist_ok=True)
     prune_outputs()
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in name)[:60] or "output"
-    return (directory / f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}-{safe}{suffix}").resolve()
+    return directory / f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}-{safe}{suffix}"
 
 
 def outputs_report() -> dict[str, Any]:

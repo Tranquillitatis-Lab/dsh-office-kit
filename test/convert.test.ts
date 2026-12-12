@@ -1,8 +1,8 @@
 import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
 import { officePaths, venvPython } from '../src/python'
@@ -38,6 +38,20 @@ function pythonHas(modules: readonly string[]): boolean {
 const interpreterRuns = pythonHas([])
 const hasDocx = pythonHas(['docx'])
 const hasOpenpyxl = pythonHas(['openpyxl'])
+
+/**
+ * Resolve the platform's naming of a path: the temp root is a symlink on macOS
+ * (`/var` → `/private/var`) and can carry short names on Windows, so a managed
+ * output must be compared by location rather than by the string it arrived in.
+ */
+function canonical(path: string): string {
+  try {
+    return realpathSync.native(path)
+  }
+  catch {
+    return path
+  }
+}
 
 interface CliRun {
   status: number
@@ -94,6 +108,7 @@ describe.skipIf(!interpreterRuns || !existsSync(sample('sample.docx')))('convert
     )
     expect(run.status).toBe(0)
     const output = (JSON.parse(run.stdout) as { output: string }).output
-    expect(output.startsWith(join(home, '.dsh', 'office', 'outputs', 'session-test'))).toBe(true)
+    expect(canonical(dirname(output))).toBe(canonical(join(home, '.dsh', 'office', 'outputs', 'session-test')))
+    expect(existsSync(output)).toBe(true)
   })
 })
