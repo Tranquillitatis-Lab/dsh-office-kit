@@ -19,6 +19,26 @@ function pythonPath(): string | undefined {
 const python = pythonPath()
 const sample = (name: string) => join(PACKAGE_ROOT, 'public', 'samples', name)
 
+/**
+ * A bare `python3` on PATH is not enough: the helper imports the document
+ * libraries. The unit-test job has neither, so ask the interpreter itself.
+ */
+function pythonHas(modules: readonly string[]): boolean {
+  if (python == null)
+    return false
+  try {
+    execFileSync(python, ['-c', modules.length === 0 ? 'import sys' : `import ${modules.join(', ')}`], { stdio: 'ignore' })
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+const interpreterRuns = pythonHas([])
+const hasDocx = pythonHas(['docx'])
+const hasOpenpyxl = pythonHas(['openpyxl'])
+
 interface CliRun {
   status: number
   stdout: string
@@ -42,8 +62,8 @@ function runCli(args: readonly string[], env: NodeJS.ProcessEnv = {}): CliRun {
 
 afterAll(() => rmSync(SANDBOX, { recursive: true, force: true }))
 
-describe.skipIf(python == null || !existsSync(sample('sample.docx')))('convert', () => {
-  it('writes plain text from a docx without the renderer', () => {
+describe.skipIf(!interpreterRuns || !existsSync(sample('sample.docx')))('convert', () => {
+  it.skipIf(!hasDocx)('writes plain text from a docx without the renderer', () => {
     const out = join(SANDBOX, 'report.txt')
     const run = runCli(['convert', '--input', sample('sample.docx'), '--to', 'txt', '--out', out])
     expect(run.status).toBe(0)
@@ -53,7 +73,7 @@ describe.skipIf(python == null || !existsSync(sample('sample.docx')))('convert',
     expect(report.bytes).toBeGreaterThan(0)
   })
 
-  it('writes csv from a workbook and names the sheet', () => {
+  it.skipIf(!hasOpenpyxl)('writes csv from a workbook and names the sheet', () => {
     const out = join(SANDBOX, 'report.csv')
     const run = runCli(['convert', '--input', sample('sample.xlsx'), '--to', 'csv', '--out', out])
     expect(run.status).toBe(0)
@@ -66,7 +86,7 @@ describe.skipIf(python == null || !existsSync(sample('sample.docx')))('convert',
     expect(run.stderr).toContain('unsupported conversion target')
   })
 
-  it('stores a temporary output under the managed directory', () => {
+  it.skipIf(!hasOpenpyxl)('stores a temporary output under the managed directory', () => {
     const home = join(SANDBOX, 'home')
     const run = runCli(
       ['convert', '--input', sample('sample.xlsx'), '--to', 'csv', '--temp'],
