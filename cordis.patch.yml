@@ -1,3 +1,5 @@
+- id: skill-office
+  disabled: true
 - insert:
     - id: dsh-office-kit
       name: dsh-office-kit

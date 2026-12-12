@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Iterable
@@ -469,27 +470,7 @@ def render_office(input_path: Path, kind: str, out_dir: Path, dpi: int, emit_pdf
     return result
 
 
-def rasterize_pdf(pdf: str, out_dir: Path, dpi: int = 110) -> list[str]:
-    try:
-        import pymupdf
-    except ImportError:
-        try:
-            import fitz as pymupdf  # type: ignore[no-redef]
-        except ImportError:
-            fail("PyMuPDF is not installed; run the plugin postinstall again")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    pages: list[str] = []
-    document = pymupdf.open(pdf)
-    try:
-        for index, page in enumerate(document, start=1):
-            zoom = dpi / 72.0
-            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
-            target = out_dir / f"page-{index}.png"
-            pixmap.save(str(target))
-            pages.append(str(target))
-    finally:
-        document.close()
-    return pages
+
 
 
 # ---------------------------------------------------------------------------
@@ -1511,6 +1492,250 @@ def xlsx_recalc(input_path: Path, out: Path) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# Managed outputs: temporary artifacts live under the DSH home, not the workspace
+# ---------------------------------------------------------------------------
+
+OUTPUTS_QUOTA_BYTES = 512 * 1024 * 1024
+OUTPUTS_RETENTION_SECONDS = 24 * 60 * 60
+
+
+def outputs_root() -> Path:
+    return Path.home() / ".dsh" / "office" / "outputs"
+
+
+def owner_name() -> str:
+    raw = (os.environ.get("DSH_OFFICE_OWNER") or "shared").strip() or "shared"
+    return "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in raw)[:80]
+
+
+def prune_outputs(base: Path | None = None) -> dict[str, int]:
+    """Delete expired outputs, then the oldest files until the store fits its quota."""
+    root = base or outputs_root()
+    if not root.is_dir():
+        return {"deleted": 0, "freed_bytes": 0, "remaining_bytes": 0}
+    deleted = 0
+    freed = 0
+    kept: list[tuple[float, int, Path]] = []
+    now = time.time()
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if now - stat.st_mtime > OUTPUTS_RETENTION_SECONDS:
+            try:
+                path.unlink()
+                deleted += 1
+                freed += stat.st_size
+                continue
+            except OSError:
+                pass
+        kept.append((stat.st_mtime, stat.st_size, path))
+    total = sum(size for _, size, _ in kept)
+    for _, size, path in sorted(kept):
+        if total <= OUTPUTS_QUOTA_BYTES:
+            break
+        try:
+            path.unlink()
+            total -= size
+            deleted += 1
+            freed += size
+        except OSError:
+            pass
+    return {"deleted": deleted, "freed_bytes": freed, "remaining_bytes": total}
+
+
+def managed_output(name: str, suffix: str) -> Path:
+    """Reserve an absolute path inside the managed store after pruning it."""
+    directory = outputs_root() / owner_name()
+    directory.mkdir(parents=True, exist_ok=True)
+    prune_outputs()
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in name)[:60] or "output"
+    return (directory / f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}-{safe}{suffix}").resolve()
+
+
+def outputs_report() -> dict[str, Any]:
+    root = outputs_root()
+    files = 0
+    total = 0
+    if root.is_dir():
+        for path in root.rglob("*"):
+            if not path.is_file():
+                continue
+            try:
+                total += path.stat().st_size
+                files += 1
+            except OSError:
+                continue
+    return {
+        "root": str(root),
+        "owner": owner_name(),
+        "files": files,
+        "bytes": total,
+        "quota_bytes": OUTPUTS_QUOTA_BYTES,
+        "retention_seconds": OUTPUTS_RETENTION_SECONDS,
+    }
+
+
+# ---------------------------------------------------------------------------
+# PDF page rasterisation: Poppler when installed, PyMuPDF otherwise
+# ---------------------------------------------------------------------------
+
+LAST_PDF_RASTERIZER = "pymupdf"
+
+
+def available_pdf_rasterizer() -> str:
+    preference = (os.environ.get("DSH_OFFICE_PDF_RASTERIZER") or "auto").strip().lower()
+    if preference in {"poppler", "pymupdf"}:
+        return preference
+    return "poppler" if shutil.which("pdftoppm") else "pymupdf"
+
+
+def pdf_rasterizer() -> str:
+    choice = available_pdf_rasterizer()
+    if choice == "poppler" and shutil.which("pdftoppm") is None:
+        fail("DSH_OFFICE_PDF_RASTERIZER=poppler but pdftoppm is not on PATH")
+    return choice
+
+
+def _rasterize_pdf_poppler(pdf: str, out_dir: Path, dpi: int) -> list[str]:
+    completed = subprocess.run(
+        [shutil.which("pdftoppm") or "pdftoppm", "-png", "-r", str(dpi), pdf, str(out_dir / "page")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if completed.returncode != 0:
+        fail(
+            "pdftoppm could not rasterise the PDF",
+            detail=(completed.stderr or completed.stdout).strip()[:2000] or None,
+        )
+    return [str(path) for path in sorted(out_dir.glob("page-*.png"))]
+
+
+def rasterize_pdf(pdf: str, out_dir: Path, dpi: int = 110) -> list[str]:
+    global LAST_PDF_RASTERIZER
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    LAST_PDF_RASTERIZER = pdf_rasterizer()
+    if LAST_PDF_RASTERIZER == "poppler":
+        return _rasterize_pdf_poppler(pdf, out_dir, dpi)
+    try:
+        import pymupdf
+    except ImportError:
+        try:
+            import fitz as pymupdf  # type: ignore[no-redef]
+        except ImportError:
+            fail("PyMuPDF is not installed; run the plugin postinstall again")
+    pages: list[str] = []
+    document = pymupdf.open(pdf)
+    try:
+        for index, page in enumerate(document, start=1):
+            zoom = dpi / 72.0
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+            target = out_dir / f"page-{index}.png"
+            pixmap.save(str(target))
+            pages.append(str(target))
+    finally:
+        document.close()
+    return pages
+
+
+
+CONVERT_TARGETS = ("pdf", "docx", "odt", "txt", "xlsx", "ods", "csv", "pptx", "odp")
+
+
+def _docx_to_text(input_path: Path) -> str:
+    import docx
+
+    document = docx.Document(str(input_path))
+    blocks = [paragraph.text for paragraph in document.paragraphs]
+    for table in document.tables:
+        for row in table.rows:
+            blocks.append("\t".join(cell.text for cell in row.cells))
+    return "\n".join(block for block in blocks if block.strip()) + "\n"
+
+
+def _xlsx_to_csv(input_path: Path, sheet_name: str | None) -> str:
+    import csv
+    import io
+
+    import openpyxl
+
+    workbook = openpyxl.load_workbook(str(input_path), data_only=False)
+    if sheet_name is None:
+        sheet = workbook.worksheets[0]
+    elif sheet_name in workbook.sheetnames:
+        sheet = workbook[sheet_name]
+    else:
+        fail(f"no worksheet named '{sheet_name}'", detail=f"worksheets: {', '.join(workbook.sheetnames)}")
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    for row in sheet.iter_rows(values_only=True):
+        writer.writerow(["" if value is None else value for value in row])
+    workbook.close()
+    return buffer.getvalue()
+
+
+def convert_to(input_path: Path, target: str, out: Path, sheet: str | None = None) -> dict[str, Any]:
+    """Convert a document to another format; text targets are written without the kit.
+
+    OOXML, OpenDocument, and PDF targets go through the LibreOffice kit, which picks
+    the output format from the destination extension and reads binary .doc/.xls/.ppt
+    inputs directly. Plain text and CSV are small, deterministic rewrites that would
+    lose structure in a converter round trip, so they are written here.
+    """
+    target = target.lower().lstrip(".")
+    if target not in CONVERT_TARGETS:
+        fail(f"unsupported conversion target: {target}", detail=f"choose one of: {', '.join(CONVERT_TARGETS)}")
+    ensure_parent(str(out))
+    source = input_path.suffix.lower().lstrip(".")
+    missing: list[str] = []
+    warnings: list[str] = []
+    engine: str | None = None
+    if target == "txt":
+        if source != "docx":
+            fail("txt output is only written from a .docx; convert to docx first")
+        out.write_text(_docx_to_text(input_path), encoding="utf-8")
+    elif target == "csv":
+        if source not in {"xlsx", "xls", "ods"}:
+            fail("csv output is only written from a workbook")
+        if source != "xlsx":
+            staged = out.with_name(f"{out.name}.csv-source-{os.getpid()}.xlsx")
+            _kit_call(["convert", "--input", str(input_path), "--output", str(staged)])
+            out.write_text(_xlsx_to_csv(staged, sheet), encoding="utf-8")
+            staged.unlink(missing_ok=True)
+        else:
+            out.write_text(_xlsx_to_csv(input_path, sheet), encoding="utf-8")
+    else:
+        report = _kit_call(["convert", "--input", str(input_path), "--output", str(out)])
+        engine = report.get("backend")
+        missing = [str(name) for name in report.get("missingFonts") or []]
+        warnings = glyph_warnings(missing)
+        report_warnings(warnings)
+    if not out.is_file() or out.stat().st_size == 0:
+        fail(f"conversion to {target} produced no file at {out}")
+    return {
+        "ok": True,
+        "kind": "convert",
+        "command": "convert",
+        "input": str(input_path),
+        "output": str(out),
+        "source": source,
+        "target": target,
+        "renderer": "python" if target in {"txt", "csv"} and source == "xlsx" or target == "txt" else "libreoffice-kit",
+        "engine": engine,
+        "missing_fonts": missing,
+        "glyph_fallback": bool(missing),
+        "warnings": warnings,
+        "bytes": out.stat().st_size,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Status and dispatch
 # ---------------------------------------------------------------------------
 
@@ -1556,6 +1781,12 @@ def status() -> dict[str, Any]:
                 "pdf": bool(installed.get("pymupdf")),
             },
             "can_recalculate": {"xlsx": ready},
+            "pdf_rasterizer": available_pdf_rasterizer(),
+        },
+        "outputs": outputs_report(),
+        "capabilities": {
+            "without_python": ["office_render", "office_convert", "office_recalculate"],
+            "missing_packages": sorted(item["package"] for item in packages if not item["installed"]),
         },
     }
 
@@ -1591,8 +1822,17 @@ def main() -> None:
         if kind == "xlsx":
             recalc = commands.add_parser("recalc")
             recalc.add_argument("--input", required=True)
-            recalc.add_argument("--out", required=True)
+            recalc.add_argument("--out")
+            recalc.add_argument("--temp", action="store_true", help="write into the managed output store instead of --out")
             recalc.add_argument("--json-out")
+
+    convert_parser = subparsers.add_parser("convert")
+    convert_parser.add_argument("--input", required=True)
+    convert_parser.add_argument("--to", required=True, help="target format: " + ", ".join(CONVERT_TARGETS))
+    convert_parser.add_argument("--out")
+    convert_parser.add_argument("--sheet", help="worksheet to export as csv")
+    convert_parser.add_argument("--temp", action="store_true", help="write into the managed output store instead of --out")
+    convert_parser.add_argument("--json-out")
 
     status_parser = subparsers.add_parser("status")
 
@@ -1600,6 +1840,16 @@ def main() -> None:
     try:
         if args.format == "status":
             emit(status())
+            return
+        if args.format == "convert":
+            target = args.to.lower().lstrip(".")
+            if getattr(args, "temp", False):
+                out_path = managed_output(f"convert-{Path(args.input).stem}", f".{target}")
+            elif args.out:
+                out_path = Path(args.out)
+            else:
+                fail("pass --out <path> or --temp")
+            emit(convert_to(require_file(args.input), target, out_path, sheet=args.sheet), getattr(args, "json_out", None))
             return
         if args.command == "create":
             spec = load_json(args.spec)
@@ -1632,7 +1882,13 @@ def main() -> None:
             else:
                 result = render_office(input_path, args.format, out_dir, args.dpi, emit_pdf=bool(getattr(args, "pdf", False)))
         elif args.command == "recalc":
-            result = xlsx_recalc(require_file(args.input), Path(args.out))
+            if getattr(args, "temp", False):
+                recalc_out = managed_output(f"recalc-{Path(args.input).stem}", ".xlsx")
+            elif args.out:
+                recalc_out = Path(args.out)
+            else:
+                fail("pass --out <path> or --temp")
+            result = xlsx_recalc(require_file(args.input), recalc_out)
         else:
             fail(f"unsupported command: {args.command}")
         emit(result, getattr(args, "json_out", None))

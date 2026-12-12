@@ -503,6 +503,15 @@ const inject = ["skills", "tools"];
 /** Cordis plugin identity used in loader diagnostics. */
 const name = "dsh-office-kit";
 const PROVIDER_NAME = "dsh-office-kit";
+/**
+* Router skill that replaces the official Office prompt set. Its name also keeps the
+* official office tools activated: they arm only when an Office skill loads.
+*/
+const ROUTER_SKILL = {
+	name: "office",
+	directory: "office",
+	description: "Route Office work across the format skills and the Office tools — render, convert, and recalculate activate when this skill loads."
+};
 function parseSkill(raw, path) {
 	const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(raw);
 	if (match?.[1] == null) throw new Error(`dsh-office-kit: ${path} has no YAML frontmatter`);
@@ -562,6 +571,24 @@ function pluginVersion() {
 		return "unknown";
 	}
 }
+/**
+* The runtime block a skill body carries when Python is unavailable. The host's
+* Office tools run on the LibreOffice kit and keep working, so the wording names
+* what survives instead of stopping the task outright.
+*/
+function degradedRuntime(runtime) {
+	const missing = runtime.missing.map((entry) => entry.package);
+	const packages = missing.length > 0 ? `The Python installation is missing: ${missing.join(", ")}.` : "No compatible Python 3.10–3.13 interpreter was found.";
+	return `\n\n## Office runtime\n\n${runtimeReason(runtime)}.\n\nStill available — the host tools run on the bundled LibreOffice kit and need no Python:
+
+- \`office_render\`: pages, slides, or worksheet areas as images; PDF included.
+- \`office_convert\`: format conversion, including legacy .doc/.xls/.ppt input.
+- \`office_recalculate\`: refreshes workbook formulas.
+
+Unavailable until a runtime exists: creating or editing DOCX/PPTX/XLSX content, PDF scripting, and live Excel/WPS control. Do not approximate those with the three tools above, and do not claim success.
+
+${packages} Tell the user what is missing and give them the command that prepares it: \`${runtime.remedy}\`. Do not install packages into a global environment without their agreement. Call \`office_status\` again after they install it; it re-checks instead of trusting a cached record.`;
+}
 /** Human-readable reason for a runtime that failed verification. */
 function runtimeReason(runtime) {
 	if (runtime.state === "missing-dependencies") {
@@ -570,22 +597,31 @@ function runtimeReason(runtime) {
 	}
 	return "no compatible Python 3.10–3.13 interpreter was found";
 }
-/** Register the four skills and a status tool, and expose the runtime paths in skill bodies. */
+/** Register the router and the four format skills, plus a status tool, and expose runtime paths in skill bodies. */
 function apply(ctx) {
 	const paths = officePaths();
 	const candidates = [];
 	const kitCli = resolveKitCli();
 	if (kitCli != null) saveKitPath(paths.configFile, process.execPath, kitCli);
-	for (const feature of OFFICE_FEATURES) {
-		const directory = join(paths.skillsDir, feature.skill);
+	const registrations = [{
+		name: ROUTER_SKILL.name,
+		description: ROUTER_SKILL.description,
+		directory: join(paths.skillsDir, ROUTER_SKILL.directory)
+	}, ...OFFICE_FEATURES.map((feature) => ({
+		name: feature.skill,
+		description: feature.description,
+		directory: join(paths.skillsDir, feature.skill)
+	}))];
+	for (const registration of registrations) {
+		const directory = registration.directory;
 		const path = join(directory, "SKILL.md");
 		if (!existsSync(path)) {
 			console.warn(`[dsh-office-kit] missing skill file: ${path}`);
 			continue;
 		}
 		const candidate = {
-			name: feature.skill,
-			description: feature.description,
+			name: registration.name,
+			description: registration.description,
 			invocation: {
 				modelInvocable: true,
 				userInvocable: true
@@ -630,7 +666,7 @@ function apply(ctx) {
 					kind: "libreoffice-kit",
 					cli: kitCli
 				} }
-			}, null, 2)}\n\`\`\`` : `\n\n## Office runtime\n\nNo working Python runtime is available: ${runtimeReason(runtime)}. Do not run helper commands or claim success. Tell the user to run \`${runtime.remedy}\`, then call \`office_status\` again.`;
+			}, null, 2)}\n\`\`\`` : degradedRuntime(runtime);
 			const { rank: _rank, locator: _locator, ...summary } = candidate;
 			return {
 				...summary,
@@ -685,6 +721,15 @@ function apply(ctx) {
 					exists: existsSync(paths.configFile)
 				},
 				packages: runtime.packages,
+				outputs: { root: join(dirname(paths.configFile), "outputs") },
+				capabilities: {
+					withoutPython: [
+						"office_render",
+						"office_convert",
+						"office_recalculate"
+					],
+					needsPython: registrations.map((registration) => registration.name)
+				},
 				renderers: await kitFacts(),
 				skills: candidates.map((candidate) => candidate.name)
 			};

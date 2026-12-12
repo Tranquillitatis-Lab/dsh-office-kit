@@ -3,6 +3,14 @@
 What this plugin can do, verified 2026-10-21 on Windows by reading the code and
 running the helper CLI. Unverified items are marked as such.
 
+## Official Office skills
+
+This plugin replaces the harness's built-in Office skills: the bundle patch disables
+`skill-office`, and the plugin registers its own `office` router plus the four format
+skills. The router keeps the official `office_render`, `office_convert`, and
+`office_recalculate` tools activated, because those tools arm only after an Office
+skill loads.
+
 ## Runtime model
 
 Every operation goes through one spec-driven helper CLI, addressed by the

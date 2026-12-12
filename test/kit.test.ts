@@ -40,6 +40,12 @@ afterEach(() => {
     process.env.DSH_LIBREOFFICE_KIT_CLI = originalOverride
 })
 
+/**
+ * Electron's fs reads any `*.asar` path as an archive, so a temporary directory
+ * named `app.asar` cannot be created under `ELECTRON_RUN_AS_NODE`.
+ */
+const asarLayout = process.versions.electron == null
+
 describe('resolveKitCli', () => {
   it('resolves the kit from the tree the harness entry point runs in', () => {
     delete process.env.DSH_LIBREOFFICE_KIT_CLI
@@ -48,7 +54,7 @@ describe('resolveKitCli', () => {
     expect(resolveKitCli(entry)).toBe(join(root, 'node_modules', '@deepseek-ai', 'libreoffice-kit', 'lib', 'cli.js'))
   })
 
-  it('hands out the unpacked copy when the harness runs from app.asar', () => {
+  it.skipIf(!asarLayout)('hands out the unpacked copy when the harness runs from app.asar', () => {
     delete process.env.DSH_LIBREOFFICE_KIT_CLI
     const root = sandbox()
     const entry = fakeHarness(join(root, 'app.asar'))
