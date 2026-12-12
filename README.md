@@ -26,7 +26,8 @@ dsh plugin add dsh-office-kit
 ```
 
 - 在 **设置 → 插件** 中启用。
-- 需要 DSH ≥ `0.2.3-alpha.3`、Python(无需，没有将自动安装) `3.10`–`3.13`。
+- 需要 DSH ≥ `0.3.0-alpha.1` (< 0.4.0)、Python(无需，没有将自动安装) `3.10`–`3.13`。
+- 本插件替代官方内置的 Office 技能（`office`、`office-docx`、`office-pptx`、`office-xlsx`），并保留官方的 `office_render` / `office_convert` / `office_recalculate` 工具。
 - Windows 缺少兼容 Python 时自动安装；macOS / Linux 使用现有 Python。
 
 ## 特性
@@ -39,6 +40,8 @@ dsh plugin add dsh-office-kit
 - 🔗 **会话引用**：通过 Chip 调用文档技能；注释链接可悬停查看文件名与要求，PDF 标注附选区截图。
 - 🖼️ **渲染校验**：DOCX/PPTX/XLSX 经 DSH 自带的 LibreOffice Kit（Windows/macOS 原生引擎，Linux 走 WASM）
 - 🧮 **活体表格**：`excel-live-control` 技能通过 COM 驱动已经打开的 Excel / WPS 表格。
+- 🔄 **格式转换**：`convert` 动词支持 `.doc`/`.xls`/`.ppt` 等遗留格式转 PDF、OOXML、OpenDocument、TXT 与 CSV。
+- 🗂️ **托管产物**：临时产物写入 `~/.dsh/office/outputs/<owner>/`，带配额与过期清理；PDF 栅格化优先使用 `pdftoppm`。
 
 ## 🚀 快速开始
 

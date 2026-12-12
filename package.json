@@ -41,6 +41,9 @@
     "postinstall.mjs",
     "python"
   ],
+  "engines": {
+    "dsh": ">=0.3.0-alpha.1 <0.4.0"
+  },
   "dsh": {
     "client": {
       "inject": [

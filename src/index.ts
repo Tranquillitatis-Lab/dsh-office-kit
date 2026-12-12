@@ -21,6 +21,16 @@ export const name = 'dsh-office-kit'
 
 const PROVIDER_NAME = 'dsh-office-kit'
 
+/**
+ * Router skill that replaces the official Office prompt set. Its name also keeps the
+ * official office tools activated: they arm only when an Office skill loads.
+ */
+const ROUTER_SKILL = {
+  name: 'office',
+  directory: 'office',
+  description: 'Route Office work across the format skills and the Office tools — render, convert, and recalculate activate when this skill loads.',
+} as const
+
 interface ParsedSkill {
   readonly description: string
   readonly content: string
@@ -92,6 +102,24 @@ function pluginVersion(): string {
   }
 }
 
+/**
+ * The runtime block a skill body carries when Python is unavailable. The host's
+ * Office tools run on the LibreOffice kit and keep working, so the wording names
+ * what survives instead of stopping the task outright.
+ */
+function degradedRuntime(runtime: RuntimeStatus): string {
+  const missing = runtime.missing.map(entry => entry.package)
+  const packages = missing.length > 0
+    ? `The Python installation is missing: ${missing.join(', ')}.`
+    : 'No compatible Python 3.10–3.13 interpreter was found.'
+  return `\n\n## Office runtime\n\n${runtimeReason(runtime)}.\n\n`
+    + 'Still available — the host tools run on the bundled LibreOffice kit and need no Python:\n\n'
+    + '- `office_render`: pages, slides, or worksheet areas as images; PDF included.\n'
+    + '- `office_convert`: format conversion, including legacy .doc/.xls/.ppt input.\n'
+    + '- `office_recalculate`: refreshes workbook formulas.\n\n'
+    + 'Unavailable until a runtime exists: creating or editing DOCX/PPTX/XLSX content, PDF scripting, and live Excel/WPS control. Do not approximate those with the three tools above, and do not claim success.\n\n'
+    + `${packages} Tell the user what is missing and give them the command that prepares it: \`${runtime.remedy}\`. Do not install packages into a global environment without their agreement. Call \`office_status\` again after they install it; it re-checks instead of trusting a cached record.`
+}
 /** Human-readable reason for a runtime that failed verification. */
 function runtimeReason(runtime: RuntimeStatus): string {
   if (runtime.state === 'missing-dependencies') {
@@ -101,7 +129,7 @@ function runtimeReason(runtime: RuntimeStatus): string {
   return 'no compatible Python 3.10–3.13 interpreter was found'
 }
 
-/** Register the four skills and a status tool, and expose the runtime paths in skill bodies. */
+/** Register the router and the four format skills, plus a status tool, and expose runtime paths in skill bodies. */
 export function apply(ctx: Context): void {
   const paths = officePaths()
   const candidates: SkillCandidate[] = []
@@ -112,8 +140,13 @@ export function apply(ctx: Context): void {
   if (kitCli != null)
     saveKitPath(paths.configFile, process.execPath, kitCli)
 
-  for (const feature of OFFICE_FEATURES) {
-    const directory = join(paths.skillsDir, feature.skill)
+  const registrations = [
+    { name: ROUTER_SKILL.name, description: ROUTER_SKILL.description, directory: join(paths.skillsDir, ROUTER_SKILL.directory) },
+    ...OFFICE_FEATURES.map(feature => ({ name: feature.skill, description: feature.description, directory: join(paths.skillsDir, feature.skill) })),
+  ]
+
+  for (const registration of registrations) {
+    const directory = registration.directory
     const path = join(directory, 'SKILL.md')
     if (!existsSync(path)) {
       // Registration must not fail the whole plugin because one pack is missing.
@@ -121,8 +154,8 @@ export function apply(ctx: Context): void {
       continue
     }
     const candidate: SkillCandidate = {
-      name: feature.skill,
-      description: feature.description,
+      name: registration.name,
+      description: registration.description,
       invocation: { modelInvocable: true, userInvocable: true },
       provider: PROVIDER_NAME,
       source: 'bundled',
@@ -153,7 +186,7 @@ export function apply(ctx: Context): void {
       const kitCli = resolveKitCli()
       const pythonLine = runtime.state === 'ok' && runtime.python != null
         ? `\n\n## Office runtime\n\nVerified absolute paths. Use them for every helper command; quote paths that contain spaces.\n\n- \`python\` runs all helper scripts, \`cli\` is the Office helper CLI.\n- \`skill\` is this skill's directory: its scripts live under \`<skill>/scripts/\`.\n- \`shared\` holds the cross-format notes and shared scripts.\n- \`renderer\` is the DSH LibreOffice kit; the helper finds it itself, so never pass it.\n\n\`\`\`json\n${JSON.stringify({ python: runtime.python.path, cli: paths.cli, skill: dirname(path).split('\\').join('/'), shared: join(paths.skillsDir, 'shared').split('\\').join('/'), version: runtime.python.version, ...(kitCli == null ? {} : { renderer: { kind: 'libreoffice-kit', cli: kitCli } }) }, null, 2)}\n\`\`\``
-        : `\n\n## Office runtime\n\nNo working Python runtime is available: ${runtimeReason(runtime)}. Do not run helper commands or claim success. Tell the user to run \`${runtime.remedy}\`, then call \`office_status\` again.`
+        : degradedRuntime(runtime)
       const { rank: _rank, locator: _locator, ...summary } = candidate
       return {
         ...summary,
@@ -198,6 +231,11 @@ export function apply(ctx: Context): void {
         cli: { path: paths.cli, exists: cliExists() },
         config: { path: paths.configFile, exists: existsSync(paths.configFile) },
         packages: runtime.packages,
+        outputs: { root: join(dirname(paths.configFile), 'outputs') },
+        capabilities: {
+          withoutPython: ['office_render', 'office_convert', 'office_recalculate'],
+          needsPython: registrations.map(registration => registration.name),
+        },
         renderers: await kitFacts(),
         skills: candidates.map(candidate => candidate.name),
       }
